@@ -78,38 +78,54 @@ async function runLearningSnapshotTests() {
   const persistEnd = html.indexOf('  function renderManualTradeCountdown()', persistStart);
   if (persistStart < 0 || persistEnd < 0) throw new Error('Não foi possível localizar a persistência das operações.');
   const writes = [];
+  const retryQueue = [];
+  let contextInsertAttempts = 0;
   const client = {
     from(table) {
       return {
         insert(payload) {
           writes.push({ table, payload });
           if (table === 'trade_history') return { select: () => ({ single: async () => ({ data: { id: 501 }, error: null }) }) };
-          return Promise.resolve({ error: null });
+          contextInsertAttempts += 1;
+          return Promise.resolve({ error: contextInsertAttempts === 1 ? { message: 'falha transitória simulada' } : null });
+        },
+        select() {
+          return { eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) };
         }
       };
     }
   };
-  const persistContext = { currentUser: { id: 'test-user' }, client, console, loadManualHistory() {}, loadLearningInsights() {} };
+  const persistContext = {
+    currentUser: { id: 'test-user' }, client, console,
+    loadManualHistory() {}, loadLearningInsights() {},
+    setTimeout(callback) { retryQueue.push(callback); return retryQueue.length; }
+  };
   vm.runInNewContext(
     html.slice(persistStart, persistEnd) + '\nglobalThis.persistClosedManualTrade = persistClosedManualTrade;',
     persistContext
   );
   const tradeSnapshot = { status: 'captured', ema9: 123.4, ema21: 122.9, candle_count: 300 };
   const trade = {
-    persisted: false,
+    persisted: false, historyRowId: null, historyPersisting: false,
+    contextPersisted: false, contextPersisting: false, contextAttempts: 0,
     marketSnapshot: { status: 'pending' },
     marketSnapshotPromise: Promise.resolve(tradeSnapshot),
-    asset: 'R_100',
-    direction: 'COMPRA',
-    amount: 1
+    asset: 'R_100', direction: 'COMPRA', amount: 1
   };
   await persistContext.persistClosedManualTrade(trade, { profit: 0.5 });
-  const contextWrite = writes.find(write => write.table === 'trade_market_context');
-  if (!contextWrite || contextWrite.payload.market_snapshot.status !== 'captured') {
-    throw new Error('O resultado fechado não aguardou/guardou o snapshot técnico.');
+  if (writes.filter(write => write.table === 'trade_history').length !== 1 || retryQueue.length !== 1) {
+    throw new Error('A falha transitória não preservou o histórico nem agendou uma tentativa segura.');
   }
-  if (writes.map(write => write.table).join(',') !== 'trade_history,trade_market_context') {
-    throw new Error('A persistência do histórico e do contexto ocorreu numa ordem inesperada.');
+  await retryQueue.shift()();
+  const contextWrites = writes.filter(write => write.table === 'trade_market_context');
+  if (contextWrites.length !== 2 || !trade.contextPersisted) {
+    throw new Error('A tentativa de recuperação não concluiu a gravação do contexto.');
+  }
+  if (writes.filter(write => write.table === 'trade_history').length !== 1) {
+    throw new Error('A recuperação duplicou o registo da operação.');
+  }
+  if (contextWrites[1].payload.market_snapshot.status !== 'captured') {
+    throw new Error('O resultado fechado não aguardou/guardou o snapshot técnico.');
   }
 }
 

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const inlineScripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+const inlineScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
   .map(match => match[1])
   .filter(source => source.trim().length > 0);
 
@@ -32,4 +32,4 @@ for (const fragment of requiredFragments) {
   if (!html.includes(fragment)) throw new Error('Integração de aprendizagem incompleta: ' + fragment);
 }
 
-process.stdout.write('OK: ' + inlineScripts.length + ' script(s) inline validados e captura de contexto ligada ao registo DEMO.\\n');
+process.stdout.write('OK: ' + inlineScripts.length + ' script(s) inline validados e captura de contexto ligada ao registo DEMO.\n');

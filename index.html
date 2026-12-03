@@ -1995,7 +1995,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
         'error');
     }
   }
-  function addManualHistoryRow(contractId, direction, asset, amount, currency, duration, marketSnapshot) {
+  function addManualHistoryRow(contractId, direction, asset, amount, currency, duration, marketSnapshot, marketSnapshotPromise) {
     const list = $('manualHistory');
     if (!list) return null;
     if (list.querySelector('.muted')?.textContent.includes('Ainda sem operações')) list.innerHTML = '';
@@ -2015,7 +2015,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     pnl.textContent = 'P/L: a aguardar';
     row.append(label, status, pnl, protection);
     list.prepend(row);
-    const tracked = { row, status, label, pnl, protectionEl: protection, profit: 0, closed: false, contractId: String(contractId), lastContract: null, manualExitBusy: false, currency, durationSeconds: Number(duration) || 0, expiryEpoch: null, marketSnapshot: marketSnapshot || {status:'unavailable'}, marketAtr: Number(marketSnapshot?.atr14), direction: direction === 'CALL' ? 'COMPRA' : 'VENDA', asset, amount: Number(amount)||0, persisted:false, protectionActive: false, protectionClosing: false, protectionAttempted: false, entrySpot: null, currentSpot: null, bestSpot: null, trailingStopSpot: null, spotSamples: [] };
+    const tracked = { row, status, label, pnl, protectionEl: protection, profit: 0, closed: false, contractId: String(contractId), lastContract: null, manualExitBusy: false, currency, durationSeconds: Number(duration) || 0, expiryEpoch: null, marketSnapshot: marketSnapshot || {status:'unavailable'}, marketSnapshotPromise: marketSnapshotPromise || null, marketAtr: Number(marketSnapshot?.atr14), direction: direction === 'CALL' ? 'COMPRA' : 'VENDA', asset, amount: Number(amount)||0, persisted:false, historyRowId:null, historyPersisting:false, contextPersisted:false, contextPersisting:false, contextAttempts:0, protectionActive: false, protectionClosing: false, protectionAttempted: false, entrySpot: null, currentSpot: null, bestSpot: null, trailingStopSpot: null, spotSamples: [] };
     derivOpenContracts.set(String(contractId), tracked);
     setManualProtectionStatus(tracked, 'A acompanhar contrato DEMO · a proteção será ativada quando houver lucro suficiente.', 'muted');
     renderManualTradeStats();
@@ -2077,15 +2077,72 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
       }catch(e){finish(unavailable(e.message));}
     });
   }
+  // Pré-recolhe o contexto técnico enquanto o sinal está ativo; a entrada manual não espera pela consulta.
+  let derivSignalSnapshotCache = { key:'', value:null, promise:null, capturedAt:0 };
+  function prefetchDerivSignalSnapshot(symbol,durationSeconds){
+    const duration=Number(durationSeconds)||60;
+    const key=String(symbol||'')+'|'+duration;
+    const current=derivSignalSnapshotCache;
+    if(current.key===key&&current.value?.status==='captured'&&Date.now()-current.capturedAt<45000)return Promise.resolve(current.value);
+    if(current.key===key&&current.promise)return current.promise;
+    const state={key,value:null,promise:null,capturedAt:0};
+    derivSignalSnapshotCache=state;
+    state.promise=captureTradeMarketSnapshot(symbol,duration).then(snapshot=>{
+      if(derivSignalSnapshotCache===state){state.value=snapshot;state.capturedAt=Date.now();state.promise=null;}
+      return snapshot;
+    }).catch(error=>{
+      const snapshot={version:3,status:'unavailable',reason:error?.message||'Falha ao recolher contexto técnico.',symbol,timeframe:manualAnalysisTimeframe(duration).label,candle_count:0,captured_at:new Date().toISOString()};
+      if(derivSignalSnapshotCache===state){state.value=snapshot;state.capturedAt=Date.now();state.promise=null;}
+      return snapshot;
+    });
+    return state.promise;
+  }
+  function getCachedDerivSignalSnapshot(symbol,durationSeconds){
+    const duration=Number(durationSeconds)||60;
+    const key=String(symbol||'')+'|'+duration;
+    const state=derivSignalSnapshotCache;
+    if(state.key===key&&state.value?.status==='captured'&&Date.now()-state.capturedAt<45000)return state.value;
+    return {version:3,status:'pending',source:'deriv_ticks_history',symbol,timeframe:manualAnalysisTimeframe(duration).label,selected_duration_seconds:duration,candle_count:0,captured_at:new Date().toISOString()};
+  }
   async function persistClosedManualTrade(t,contract){
-    if(!currentUser||!t||t.persisted||!Number.isFinite(Number(contract.profit)))return;t.persisted=true;
+    if(!currentUser||!t||!Number.isFinite(Number(contract.profit)))return;
     const profit=Number(contract.profit);
-    const {data:row,error}=await client.from('trade_history').insert({user_id:currentUser.id,asset:t.asset,direction:t.direction,entry_amount:t.amount,result:profit,commission:0,status:'closed',trade_type:'manual',stake:t.amount,profit}).select('id').single();
-    if(error||!row?.id){t.persisted=false;console.warn('Falha ao guardar operação manual:',error?.message);return;}
-    const {error:ctxError}=await client.from('trade_market_context').insert({user_id:currentUser.id,trade_history_id:row.id,asset:t.asset,direction:t.direction,outcome:profit>0?'win':profit<0?'loss':'breakeven',profit,market_snapshot:t.marketSnapshot||{status:'unavailable'}});
-    if(ctxError)console.warn('Falha ao guardar contexto técnico:',ctxError.message);
-    loadManualHistory();
-    loadLearningInsights();
+    if(!t.historyRowId){
+      if(t.historyPersisting)return;
+      t.historyPersisting=true;
+      try{
+        const {data:row,error}=await client.from('trade_history').insert({user_id:currentUser.id,asset:t.asset,direction:t.direction,entry_amount:t.amount,result:profit,commission:0,status:'closed',trade_type:'manual',stake:t.amount,profit}).select('id').single();
+        if(error||!row?.id){console.warn('Falha ao guardar operação manual:',error?.message);return;}
+        t.historyRowId=row.id;t.persisted=true;
+        loadManualHistory();
+      }catch(historyError){console.warn('Falha ao guardar operação manual:',historyError?.message||historyError);}
+      finally{t.historyPersisting=false;}
+      if(!t.historyRowId)return;
+    }
+    if(t.contextPersisted||t.contextPersisting)return;
+    t.contextPersisting=true;
+    try{
+      let marketSnapshot=t.marketSnapshot||{status:'unavailable'};
+      if(t.marketSnapshotPromise){
+        try{const captured=await t.marketSnapshotPromise;if(captured&&captured.status){marketSnapshot=captured;t.marketSnapshot=captured;}}
+        catch(snapshotError){console.warn('Falha ao concluir captura técnica:',snapshotError?.message||snapshotError);}
+      }
+      const {error:ctxError}=await client.from('trade_market_context').insert({user_id:currentUser.id,trade_history_id:t.historyRowId,asset:t.asset,direction:t.direction,outcome:profit>0?'win':profit<0?'loss':'breakeven',profit,market_snapshot:marketSnapshot});
+      if(ctxError){
+        const {data:existing,error:lookupError}=await client.from('trade_market_context').select('id').eq('trade_history_id',t.historyRowId).maybeSingle();
+        if(!lookupError&&existing?.id)t.contextPersisted=true;
+        else{
+          t.contextAttempts=(t.contextAttempts||0)+1;
+          console.warn('Falha ao guardar contexto técnico:',ctxError.message);
+          if(t.contextAttempts<3)setTimeout(()=>persistClosedManualTrade(t,contract).catch(e=>console.warn('Nova tentativa de contexto falhou:',e?.message||e)),2000);
+        }
+      }else t.contextPersisted=true;
+    }catch(contextError){
+      t.contextAttempts=(t.contextAttempts||0)+1;
+      console.warn('Falha ao persistir contexto técnico:',contextError?.message||contextError);
+      if(t.contextAttempts<3)setTimeout(()=>persistClosedManualTrade(t,contract).catch(e=>console.warn('Nova tentativa de contexto falhou:',e?.message||e)),2000);
+    }finally{t.contextPersisting=false;}
+    if(t.contextPersisted)loadLearningInsights();
   }
   function renderManualTradeCountdown() {
     const el = $('manualTradeCountdown');
@@ -2223,6 +2280,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     const signalSymbol = String(signal.symbolCode);
     manualTradeBusy = true;
     updateManualTradeControls();
+    const marketSnapshotPromise = prefetchDerivSignalSnapshot(symbol,duration);
     try {
       message('manualTradeStatus', 'Sinal apresentado: ' + sideLabel + ' · ' + signal.symbol + '. A validar contrato e prazo na Deriv…');
       await validateManualTradeAvailability(symbol, direction, duration);
@@ -2250,13 +2308,8 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
       const buyResponse = await sendDerivTradeRequest({ buy: quote.id, price: Number(quote.ask_price) });
       const bought = buyResponse.buy || buyResponse.data?.buy;
       if (!bought?.contract_id) throw new Error(buyResponse.error?.message || 'A Deriv não confirmou a abertura do contrato.');
-      const signalSnapshot = {
-        status: 'signal_entry', source: 'deriv_live_signal',
-        symbol: signalSymbol, direction: sideLabel,
-        signal_score: signal.score, signal_reason: signal.reason,
-        captured_at: new Date().toISOString()
-      };
-      addManualHistoryRow(bought.contract_id, direction, assetLabel, amount, currency, duration, signalSnapshot);
+      const signalSnapshot = getCachedDerivSignalSnapshot(signalSymbol,duration);
+      addManualHistoryRow(bought.contract_id, direction, assetLabel, amount, currency, duration, signalSnapshot, marketSnapshotPromise);
       message('manualTradeStatus', 'Ordem ' + sideLabel + ' aberta na conta DEMO com base no sinal apresentado. Contrato #' + bought.contract_id + '. A acompanhar a operação.', 'success');
       if (derivTradingSocket && derivTradingSocket.readyState === WebSocket.OPEN) {
         derivTradingSocket.send(JSON.stringify({
@@ -3484,7 +3537,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
   let derivSignalCheckInFlight=false;
   function resetDerivSignalForContext(){
     derivSignalCandidate='neutral';derivSignalConfirmations=0;
-    derivActiveSignal=null;derivSignalLastClosedKey='';
+    derivActiveSignal=null;derivSignalSnapshotCache={key:'',value:null,promise:null,capturedAt:0};derivSignalLastClosedKey='';
     derivSignalLastSide='neutral';lastSoundSignal='neutral';
     const tag=$('derivSignalTag'),dir=$('derivSignalDirection'),strength=$('derivSignalStrength'),reason=$('derivSignalReason');
     const manualTag=$('manualSignalStatus'),manualDir=$('manualSignalDirection'),manualReason=$('manualSignalReason');
@@ -3593,6 +3646,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
       if(derivActiveSignal&&derivActiveSignal.side===side){
         derivActiveSignal.confirmations=derivSignalConfirmations;
         derivActiveSignal.details=details;
+        prefetchDerivSignalSnapshot(symbolCode,Number($('manualExpiry')?.value)||60);
         renderDerivSignal(side,derivSignalConfirmations,details,'Direção mantida. Nova avaliação apenas após o fecho de outra vela.');
         return;
       }
@@ -3606,6 +3660,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
       }
       const isNew=!derivActiveSignal||derivActiveSignal.side!==side||derivActiveSignal.symbolCode!==symbolCode||derivActiveSignal.timeframe!==selected;
       derivActiveSignal={side,symbolCode,timeframe:selected,confirmations:derivSignalConfirmations,details};
+      prefetchDerivSignalSnapshot(symbolCode,Number($('manualExpiry')?.value)||60);
       if(isNew&&derivSignalLastSide!==side){playSignalAlert();derivSignalLastSide=side;lastSoundSignal=side;}
       renderDerivSignal(side,derivSignalConfirmations,details,'Sinal fixo. Só muda após duas velas fechadas consecutivas confirmarem a direção contrária.');
       const manualAssetSelect=$('manualAsset');

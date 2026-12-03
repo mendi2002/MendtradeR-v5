@@ -1,0 +1,22 @@
+name: MendtradeR static validation
+
+on:
+  push:
+    branches:
+      - fix/learning-market-snapshot-v2
+  pull_request:
+    branches:
+      - integration/v6-approved-features-safe
+
+jobs:
+  validate-inline-javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate inline JavaScript and learning integration
+        run: node scripts/check-inline-js.js

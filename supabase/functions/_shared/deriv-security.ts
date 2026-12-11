@@ -47,3 +47,23 @@ export function corsHeadersFor(
   }
   return headers;
 }
+
+export function isDemoAccountType(value: unknown): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === "demo";
+}
+
+export function isValidDemoWebSocketUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "wss:" &&
+      url.hostname === "api.derivws.com" &&
+      url.port === "" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/trading/v1/options/ws/demo" &&
+      Boolean(url.searchParams.get("otp"));
+  } catch {
+    return false;
+  }
+}

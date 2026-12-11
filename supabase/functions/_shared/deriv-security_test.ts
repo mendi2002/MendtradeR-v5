@@ -1,0 +1,49 @@
+import {
+  corsHeadersFor,
+  isAllowedOrigin,
+  parseAllowedOrigins,
+} from "./deriv-security.ts";
+
+Deno.test("uses the approved MendtradeR origins by default", () => {
+  const origins = parseAllowedOrigins();
+  if (!origins.has("https://mendtrader-v6-integration-test.onrender.com")) {
+    throw new Error("Integration origin missing from default allowlist");
+  }
+  if (origins.has("https://attacker.example")) {
+    throw new Error("Unexpected origin in default allowlist");
+  }
+});
+
+Deno.test("accepts only exact HTTPS origins from configuration", () => {
+  const origins = parseAllowedOrigins(
+    "https://app.example.com, http://insecure.example.com, https://app.example.com/path, *, not-a-url",
+  );
+  if (!origins.has("https://app.example.com")) {
+    throw new Error("Valid HTTPS origin was rejected");
+  }
+  if (origins.size !== 1) {
+    throw new Error("Invalid or wildcard origins must be ignored");
+  }
+});
+
+Deno.test("does not allow lookalike or unlisted origins", () => {
+  const origins = parseAllowedOrigins("https://app.example.com");
+  if (!isAllowedOrigin("https://app.example.com.evil.test", origins)) {
+    throw new Error("Lookalike origin was accepted");
+  }
+  if (isAllowedOrigin("https://other.example.com", origins)) {
+    throw new Error("Unlisted origin was accepted");
+  }
+});
+
+Deno.test("adds ACAO only for an approved origin", () => {
+  const origins = parseAllowedOrigins("https://app.example.com");
+  const allowed = corsHeadersFor("https://app.example.com", origins);
+  const denied = corsHeadersFor("https://attacker.example", origins);
+  if (allowed["Access-Control-Allow-Origin"] !== "https://app.example.com") {
+    throw new Error("Approved origin did not receive ACAO");
+  }
+  if ("Access-Control-Allow-Origin" in denied) {
+    throw new Error("Unapproved origin received ACAO");
+  }
+});

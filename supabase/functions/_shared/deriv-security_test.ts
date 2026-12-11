@@ -1,6 +1,8 @@
 import {
   corsHeadersFor,
   isAllowedOrigin,
+  isDemoAccountType,
+  isValidDemoWebSocketUrl,
   parseAllowedOrigins,
 } from "./deriv-security.ts";
 
@@ -45,5 +47,31 @@ Deno.test("adds ACAO only for an approved origin", () => {
   }
   if ("Access-Control-Allow-Origin" in denied) {
     throw new Error("Unapproved origin received ACAO");
+  }
+});
+
+Deno.test("accepts only an explicit DEMO account type", () => {
+  if (!isDemoAccountType("demo") || !isDemoAccountType("DEMO")) {
+    throw new Error("Valid DEMO account type was rejected");
+  }
+  if (isDemoAccountType("real") || isDemoAccountType("virtual") || isDemoAccountType("")) {
+    throw new Error("Non-DEMO account type was accepted");
+  }
+});
+
+Deno.test("accepts only the exact Deriv DEMO WebSocket endpoint with OTP", () => {
+  const valid = "wss://api.derivws.com/trading/v1/options/ws/demo?otp=one-time-token";
+  if (!isValidDemoWebSocketUrl(valid)) {
+    throw new Error("Valid DEMO WebSocket URL was rejected");
+  }
+  const invalid = [
+    "wss://api.derivws.com/trading/v1/options/ws/real?otp=x",
+    "wss://api.derivws.com.evil.test/trading/v1/options/ws/demo?otp=x",
+    "wss://api.derivws.com/trading/v1/options/ws/demo.evil?otp=x",
+    "wss://api.derivws.com/trading/v1/options/ws/demo",
+    "https://api.derivws.com/trading/v1/options/ws/demo?otp=x",
+  ];
+  if (invalid.some((url) => isValidDemoWebSocketUrl(url))) {
+    throw new Error("Invalid or non-DEMO WebSocket URL was accepted");
   }
 });

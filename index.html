@@ -1661,11 +1661,12 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     });
     const rememberedAccount = localStorage.getItem(DERIV_SELECTED_ACCOUNT_KEY) || "";
     if (rememberedAccount && accounts.some(item => String(item.account_id || item.id || "") === rememberedAccount)) select.value = rememberedAccount;
-    select.disabled = accounts.length === 0;
-    $('derivConnectTrading').disabled = accounts.length === 0;
+    const demoCount = accounts.filter(item => derivAccountType(item) === 'demo').length;
+    select.disabled = demoCount === 0;
+    $('derivConnectTrading').disabled = demoCount === 0;
     $('derivLoadAccounts').disabled = false;
     $('derivBalanceMode').textContent = accounts.length
-      ? accounts.length + ' conta(s) encontrada(s). Escolhe DEMO primeiro para testar; a conta REAL só será ligada se a selecionares.'
+      ? accounts.length + ' conta(s) encontrada(s); ' + demoCount + ' DEMO disponível(is). Contas REAL ficam bloqueadas nesta versão de testes.'
       : 'A Deriv não devolveu contas de negociação para esta autorização.';
   }
   async function loadDerivAccounts() {

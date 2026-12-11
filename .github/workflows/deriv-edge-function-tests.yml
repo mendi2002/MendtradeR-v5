@@ -1,0 +1,63 @@
+name: Deriv Edge Function Security Tests
+
+on:
+  push:
+    branches:
+      - security/deriv-demo-otp-hardening
+    paths:
+      - "supabase/functions/_shared/**"
+      - "supabase/functions/deriv-demo-otp/**"
+      - ".github/workflows/deriv-edge-function-tests.yml"
+      - "index.html"
+  pull_request:
+    paths:
+      - "supabase/functions/_shared/**"
+      - "supabase/functions/deriv-demo-otp/**"
+      - ".github/workflows/deriv-edge-function-tests.yml"
+      - "index.html"
+
+permissions:
+  contents: read
+
+jobs:
+  security-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Edge Function
+        run: deno check supabase/functions/deriv-demo-otp/index.ts
+      - name: Run origin allowlist tests
+        run: deno test supabase/functions/_shared/deriv-security_test.ts
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check inline frontend JavaScript
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, flags=re.IGNORECASE | re.DOTALL)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript block found")
+          required = [
+              "'Deriv-App-ID': DERIV_CLIENT_ID",
+              "client.functions.invoke('deriv-demo-otp'",
+              "derivAccountType(account) !== 'demo'",
+              "derivAccountType(derivConnectedAccount) !== 'demo'",
+              "option.disabled = type !== 'demo'",
+          ]
+          missing = [item for item in required if item not in html]
+          if missing:
+              raise SystemExit("Missing frontend safety checks: " + ", ".join(missing))
+          Path("/tmp/mendtrader-inline.js").write_text("\n".join(inline), encoding="utf-8")
+          PY
+          node --check /tmp/mendtrader-inline.js

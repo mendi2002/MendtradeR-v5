@@ -44,10 +44,10 @@ jobs:
           import re
           from pathlib import Path
           html = Path("index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.IGNORECASE | re.DOTALL)
+          scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, flags=re.IGNORECASE | re.DOTALL)
           inline = [script for script in scripts if script.strip()]
           if not inline:
               raise SystemExit("No inline JavaScript block found")
-          Path("/tmp/mendtrader-inline.js").write_text("\\n".join(inline), encoding="utf-8")
+          Path("/tmp/mendtrader-inline.js").write_text("\n".join(inline), encoding="utf-8")
           PY
           node --check /tmp/mendtrader-inline.js

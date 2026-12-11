@@ -8,11 +8,13 @@ on:
       - "supabase/functions/_shared/**"
       - "supabase/functions/deriv-demo-otp/**"
       - ".github/workflows/deriv-edge-function-tests.yml"
+      - "index.html"
   pull_request:
     paths:
       - "supabase/functions/_shared/**"
       - "supabase/functions/deriv-demo-otp/**"
       - ".github/workflows/deriv-edge-function-tests.yml"
+      - "index.html"
 
 permissions:
   contents: read

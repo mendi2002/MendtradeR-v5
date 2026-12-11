@@ -3,6 +3,8 @@ import {
   corsHeadersFor,
   DERIV_APP_ID,
   isAllowedOrigin,
+  isDemoAccountType,
+  isValidDemoWebSocketUrl,
   parseAllowedOrigins,
 } from "../_shared/deriv-security.ts";
 
@@ -94,7 +96,7 @@ Deno.serve(async (req: Request) => {
       : (list?.data ? [list.data] : []);
     const demoAccounts = entries.filter(
       (item: Record<string, unknown>) =>
-        String(item?.account_type ?? "").toLowerCase() === "demo",
+        isDemoAccountType(item?.account_type),
     );
     const account = requestedAccountId
       ? demoAccounts.find(
@@ -143,12 +145,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const url = otp?.data?.url;
-    if (
-      typeof url !== "string" ||
-      !url.startsWith(
-        "wss://api.derivws.com/trading/v1/options/ws/demo?otp=",
-      )
-    ) {
+    if (!isValidDemoWebSocketUrl(url)) {
       return reply(
         { error: "A Deriv não devolveu uma sessão DEMO válida." },
         502,

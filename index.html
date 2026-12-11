@@ -1651,10 +1651,11 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
       const id = String(account.account_id || account.id || '');
       if (!id) return;
       const type = derivAccountType(account);
-      const label = type === 'demo' ? 'DEMO' : type === 'real' ? 'REAL' : 'CONTA';
+      const label = type === 'demo' ? 'DEMO' : type === 'real' ? 'REAL · ligação suspensa' : 'CONTA · não identificada';
       const login = account.loginid || id;
       const option = document.createElement('option');
       option.value = id;
+      option.disabled = type !== 'demo';
       option.textContent = label + ' · ' + login + ' · ' + (account.currency || 'moeda não indicada');
       select.appendChild(option);
     });
@@ -2290,7 +2291,7 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     const accountId = $('derivTradingAccount')?.value;
     const account = derivAccounts.find(item => String(item.account_id || item.id || '') === accountId);
     if (!accountId || !account) return message('derivAccountMsg', 'Escolhe uma conta antes de continuar.', 'error');
-    if (derivAccountType(account) === 'unknown') return message('derivAccountMsg', 'Não foi possível identificar com segurança se esta conta é DEMO ou REAL. Não será ligada.', 'error');
+    if (derivAccountType(account) !== 'demo') return message('derivAccountMsg', 'Por segurança, esta versão de testes só permite ligar contas DEMO. Contas REAL permanecem desligadas.', 'error');
     localStorage.setItem(DERIV_SELECTED_ACCOUNT_KEY, accountId);
     derivTradingReconnectWanted = true;
     clearTimeout(derivTradingReconnectTimer); derivTradingReconnectTimer = null;
@@ -2298,26 +2299,16 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     try {
       if (derivTradingSocket) { try { derivTradingSocket.close(); } catch {} derivTradingSocket = null; }
       message('derivAccountMsg', 'A preparar ligação segura à conta selecionada…');
-      let socketUrl = '';
-      if (derivAccountType(account) === 'demo') {
-        const { data: otpResult, error: otpError } = await client.functions.invoke('deriv-demo-otp', {
-          body: {
-            token: derivAccountAccessToken,
-            account_id: accountId,
-            app_id: DERIV_CLIENT_ID
-          }
-        });
-        if (otpError) throw new Error(otpError.message || 'Não foi possível obter uma sessão DEMO segura.');
-        socketUrl = otpResult?.url || '';
-        if (!socketUrl) throw new Error(otpResult?.error || 'A função de segurança não devolveu uma sessão DEMO válida.');
-      } else {
-        const response = await fetch('https://api.derivws.com/trading/v1/options/accounts/' + encodeURIComponent(accountId) + '/otp', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + derivAccountAccessToken }
-        });
-        const result = await response.json().catch(() => ({}));
-        socketUrl = result?.data?.url || '';
-        if (!response.ok || !socketUrl) throw new Error(result?.errors?.[0]?.message || 'A Deriv não forneceu o endereço seguro da conta (HTTP ' + response.status + ').');
-      }
+      const { data: otpResult, error: otpError } = await client.functions.invoke('deriv-demo-otp', {
+        body: {
+          token: derivAccountAccessToken,
+          account_id: accountId,
+          app_id: DERIV_CLIENT_ID
+        }
+      });
+      if (otpError) throw new Error(otpError.message || 'Não foi possível obter uma sessão DEMO segura.');
+      const socketUrl = otpResult?.url || '';
+      if (!socketUrl) throw new Error(otpResult?.error || 'A função de segurança não devolveu uma sessão DEMO válida.');
       const socket = new WebSocket(socketUrl);
       derivTradingSocket = socket;
       socket.onopen = () => {

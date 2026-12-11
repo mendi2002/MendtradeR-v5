@@ -1,0 +1,31 @@
+name: Deriv Edge Function Security Tests
+
+on:
+  push:
+    branches:
+      - security/deriv-demo-otp-hardening
+    paths:
+      - "supabase/functions/_shared/**"
+      - "supabase/functions/deriv-demo-otp/**"
+      - ".github/workflows/deriv-edge-function-tests.yml"
+  pull_request:
+    paths:
+      - "supabase/functions/_shared/**"
+      - "supabase/functions/deriv-demo-otp/**"
+      - ".github/workflows/deriv-edge-function-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  security-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run origin allowlist tests
+        run: deno test --no-check supabase/functions/_shared/deriv-security_test.ts

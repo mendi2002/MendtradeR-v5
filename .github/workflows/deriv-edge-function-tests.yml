@@ -33,3 +33,21 @@ jobs:
         run: deno check supabase/functions/deriv-demo-otp/index.ts
       - name: Run origin allowlist tests
         run: deno test supabase/functions/_shared/deriv-security_test.ts
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check inline frontend JavaScript
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.IGNORECASE | re.DOTALL)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript block found")
+          Path("/tmp/mendtrader-inline.js").write_text("\\n".join(inline), encoding="utf-8")
+          PY
+          node --check /tmp/mendtrader-inline.js

@@ -2298,12 +2298,26 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
     try {
       if (derivTradingSocket) { try { derivTradingSocket.close(); } catch {} derivTradingSocket = null; }
       message('derivAccountMsg', 'A preparar ligação segura à conta selecionada…');
-      const response = await fetch('https://api.derivws.com/trading/v1/options/accounts/' + encodeURIComponent(accountId) + '/otp', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + derivAccountAccessToken }
-      });
-      const result = await response.json().catch(() => ({}));
-      const socketUrl = result?.data?.url;
-      if (!response.ok || !socketUrl) throw new Error(result?.errors?.[0]?.message || 'A Deriv não forneceu o endereço seguro da conta (HTTP ' + response.status + ').');
+      let socketUrl = '';
+      if (derivAccountType(account) === 'demo') {
+        const { data: otpResult, error: otpError } = await client.functions.invoke('deriv-demo-otp', {
+          body: {
+            token: derivAccountAccessToken,
+            account_id: accountId,
+            app_id: DERIV_CLIENT_ID
+          }
+        });
+        if (otpError) throw new Error(otpError.message || 'Não foi possível obter uma sessão DEMO segura.');
+        socketUrl = otpResult?.url || '';
+        if (!socketUrl) throw new Error(otpResult?.error || 'A função de segurança não devolveu uma sessão DEMO válida.');
+      } else {
+        const response = await fetch('https://api.derivws.com/trading/v1/options/accounts/' + encodeURIComponent(accountId) + '/otp', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + derivAccountAccessToken }
+        });
+        const result = await response.json().catch(() => ({}));
+        socketUrl = result?.data?.url || '';
+        if (!response.ok || !socketUrl) throw new Error(result?.errors?.[0]?.message || 'A Deriv não forneceu o endereço seguro da conta (HTTP ' + response.status + ').');
+      }
       const socket = new WebSocket(socketUrl);
       derivTradingSocket = socket;
       socket.onopen = () => {

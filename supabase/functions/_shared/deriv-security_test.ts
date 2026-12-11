@@ -28,7 +28,7 @@ Deno.test("accepts only exact HTTPS origins from configuration", () => {
 
 Deno.test("does not allow lookalike or unlisted origins", () => {
   const origins = parseAllowedOrigins("https://app.example.com");
-  if (!isAllowedOrigin("https://app.example.com.evil.test", origins)) {
+  if (isAllowedOrigin("https://app.example.com.evil.test", origins)) {
     throw new Error("Lookalike origin was accepted");
   }
   if (isAllowedOrigin("https://other.example.com", origins)) {

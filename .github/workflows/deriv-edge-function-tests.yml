@@ -48,6 +48,16 @@ jobs:
           inline = [script for script in scripts if script.strip()]
           if not inline:
               raise SystemExit("No inline JavaScript block found")
+          required = [
+              "'Deriv-App-ID': DERIV_CLIENT_ID",
+              "client.functions.invoke('deriv-demo-otp'",
+              "derivAccountType(account) !== 'demo'",
+              "derivAccountType(derivConnectedAccount) !== 'demo'",
+              "option.disabled = type !== 'demo'",
+          ]
+          missing = [item for item in required if item not in html]
+          if missing:
+              raise SystemExit("Missing frontend safety checks: " + ", ".join(missing))
           Path("/tmp/mendtrader-inline.js").write_text("\n".join(inline), encoding="utf-8")
           PY
           node --check /tmp/mendtrader-inline.js

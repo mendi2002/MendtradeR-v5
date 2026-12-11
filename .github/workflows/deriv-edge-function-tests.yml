@@ -27,5 +27,7 @@ jobs:
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Type-check Edge Function
+        run: deno check supabase/functions/deriv-demo-otp/index.ts
       - name: Run origin allowlist tests
-        run: deno test --no-check supabase/functions/_shared/deriv-security_test.ts
+        run: deno test supabase/functions/_shared/deriv-security_test.ts

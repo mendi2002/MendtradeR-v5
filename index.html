@@ -1747,6 +1747,10 @@ body{background-image:radial-gradient(ellipse at 50% -15%,#102b45 0,transparent 
   }
   function sendDerivTradeRequest(payload) {
     return new Promise((resolve, reject) => {
+      if (!derivConnectedAccount || derivAccountType(derivConnectedAccount) !== 'demo') {
+        reject(new Error('Bloqueio de segurança: pedidos de negociação só são permitidos numa conta DEMO.'));
+        return;
+      }
       if (!derivTradingSocket || derivTradingSocket.readyState !== WebSocket.OPEN) {
         reject(new Error('A ligação autenticada à Deriv não está pronta. Liga novamente a conta DEMO.'));
         return;

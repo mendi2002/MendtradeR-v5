@@ -4,7 +4,7 @@ import {
   DERIV_APP_ID,
   isAllowedOrigin,
   parseAllowedOrigins,
-} from "../../_shared/deriv-security.ts";
+} from "../_shared/deriv-security.ts";
 
 const allowedOrigins = parseAllowedOrigins(
   Deno.env.get("MENDTRADER_ALLOWED_ORIGINS"),
